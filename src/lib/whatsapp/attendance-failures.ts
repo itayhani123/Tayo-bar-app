@@ -1,5 +1,9 @@
 export type AttendanceProcessingStage="sender_lookup"|"extraction"|"preview"|"pending_approval"|"correction";
 const messages:Record<string,string>={
+ OPENING_DISABLED:"דיווחי פתיחה הושהו. נדרש דיווח ואישור חדשים לאחר חידוש הפיצ׳ר.",
+ OPENING_DELIVERY_RETRY_REQUIRED:"סיכום הפתיחה לא נשלח. בדקו שהמדווח פעיל ומורשה לצפות בשכר, ואז נסו פענוח נוסף.",
+ OPENING_DECISION_RETRY_REQUIRED:"אישור הפתיחה לא הושלם. ניתן לנסות פענוח נוסף ולהפיק כפתורי אישור חדשים.",
+ OPENING_ACK_REVIEW_REQUIRED:"הסיכום נשלח אך ההרשאה או פרטי הדיווח השתנו. יש להכין דיווח וכפתורי אישור חדשים.",
  WHATSAPP_WORKER_VERSION_MISMATCH:"גרסת הבוט בשרת אינה תואמת לסכמת מסד הנתונים. יש לפרוס את קוד הבוט המעודכן.",
  WHATSAPP_RESPONSE_INVALID:"מבנה נתוני המלאי אינו תואם לגרסת הבוט. נדרשת בדיקת inventory_catalog והמיגרציות.",
  WHATSAPP_SCHEMA_MISSING:"רכיב נוכחות נדרש חסר בסכמת מסד הנתונים. נדרשת בדיקת מיגרציות בפרויקט הנכון.",

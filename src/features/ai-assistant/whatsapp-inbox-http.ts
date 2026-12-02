@@ -1,3 +1,4 @@
+import {openingEntries} from "./opening-shift";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { attendanceCorrectionSchema, attendanceExtractionSchema } from "./attendance";
@@ -50,7 +51,10 @@ export async function handleWhatsAppInbox(request:Request,deps:Dependencies) {
       operation="read_receipts";
       const receipts=reports.data.length ? await admin.from("whatsapp_attendance_receipts").select("inbox_id,status,error_code,kind,created_at").in("inbox_id",reports.data.map(r=>r.id)).order("created_at",{ascending:false}) : {data:[],error:null};
       if(receipts.error) throw receipts.error;
-      return json({reports:reports.data.map(r=>({...r,receipt:receipts.data?.find(v=>v.inbox_id===r.id&&v.kind==="result")??receipts.data?.find(v=>v.inbox_id===r.id)??null}))});
+      return json({reports:reports.data.map(r=>{
+        const receipt=receipts.data?.find(v=>v.inbox_id===r.id&&v.kind==="result")??receipts.data?.find(v=>v.inbox_id===r.id)??null;
+        return {...r,receipt:receipt?{...receipt,status:receipt.status.replace(/^opening_/,"")}:null};
+      })});
     }
     operation="parse_request";
     if(!request.headers.get("content-type")?.startsWith("application/json")) return json({error:"פורמט לא תקין"},415);
@@ -77,21 +81,22 @@ export async function handleWhatsAppInbox(request:Request,deps:Dependencies) {
       return json({...data,message:data.status==="succeeded"?"כל השעות נשמרו באירוע. אישור WhatsApp הועבר לתור השליחה":"האישור אינו בתוקף או שההרשאות השתנו. יש לפתוח תצוגה חדשה"},data.status==="succeeded"?200:409);
     }
     operation="read_report";
-    const report=await admin.from("whatsapp_attendance_inbox").select("id,phone,actor_id,status,extracted").eq("id",body.id).single();
+    const report=await admin.from("whatsapp_attendance_inbox").select("id,phone,actor_id,status,extracted,message_text,error_code").eq("id",body.id).single();
     if(report.error)throw report.error;
     if(!report.data)return json({error:"הדיווח לא נמצא"},404);
     const q=report.data;
     if(body.action==="preview") {
       if(q.status!=="review")return json({error:"הדיווח אינו ממתין לבדיקה"},409);
       operation="preview_report";
-      const preview=await previewWhatsAppAttendance(admin,actor,role,attendanceExtractionSchema.parse(q.extracted),body.correction,signal,deps.preview,q.id);
+      const preview=await previewWhatsAppAttendance(admin,actor,role,openingEntries(q.message_text??"",attendanceExtractionSchema.parse(q.extracted)),body.correction,signal,deps.preview,q.id);
       const updated=await admin.from("whatsapp_attendance_inbox").update({proposal_id:preview.proposalId??null,preview}).eq("id",q.id).eq("status","review").select("id").maybeSingle();
       if(updated.error)throw updated.error;
       if(!updated.data)return json({error:"הדיווח השתנה. יש לרענן"},409);
       return json(preview);
     }
     operation="review_report";
-    const result=await admin.rpc("review_whatsapp_attendance",{p_actor:actor,p_inbox:q.id,p_action:body.action});
+    const action=body.action==="retryReceipt"&&q.status==="failed"&&q.error_code?.startsWith("OPENING_")?"retry":body.action;
+    const result=await admin.rpc("review_whatsapp_attendance",{p_actor:actor,p_inbox:q.id,p_action:action});
     if(result.error)throw result.error;
     if(!result.data)return json({error:"מצב הדיווח השתנה. יש לרענן"},409);
     return json({saved:true});

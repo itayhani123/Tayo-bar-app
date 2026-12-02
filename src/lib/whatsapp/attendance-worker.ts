@@ -1,3 +1,4 @@
+import { openingEntries } from "@/features/ai-assistant/opening-shift";
 import {EVENT_SELECTION_POLICY,eventSelectionParts} from "./event-selection";
 import {attendanceExtractionSchema} from "@/features/ai-assistant/attendance";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -11,7 +12,29 @@ import {INVENTORY_POLICY} from "@/features/inventory/domain";
 import {classifyWhatsAppReport,reportClarification} from "./report-routing";
 
 export type InboxJob = { extracted?:unknown;preview?:{eventSelection?:{state?:string;eventId?:string;token?:string;expiresAt?:string}}; id: string; report_type?:string;provider_message_id?:string; actor_id: string; phone: string; message_text: string; message_at: string; lease_token: string; attempts: number };
-type ReceiptJob = { id: string; inbox_id: string; phone: string; message_at: string; lease_token: string; attempts: number; kind?: string; body?: string; part_index?: number; message_payload?: {policy?:string;token?:string;parts?:string[];buttons?:AttendanceReplyButton[]} };
+type ReceiptJob = { status?:string; id: string; inbox_id: string; phone: string; message_at: string; lease_token: string; attempts: number; kind?: string; body?: string; part_index?: number; message_payload?: {requires_payroll_access?:boolean;policy?:string;token?:string;parts?:string[];buttons?:AttendanceReplyButton[]} };
+async function claimOpening(db:SupabaseClient,name:string,signal:AbortSignal){
+  const result=await db.rpc(name).abortSignal(signal);
+  if(result.error){
+    if(["PGRST202","42883"].includes(result.error.code))return null;
+    // The legacy claimant cannot see protected rows. Keep ordinary attendance
+    // and inventory running even when the optional protected queue is unhealthy.
+    console.error("Opening queue unavailable",{code:"OPENING_CLAIM_FAILED",databaseCode:result.error.code});
+    return null;
+  }
+  return result.data;
+}
+const openingTurns=new WeakMap<SupabaseClient,{receipt:number;decision:number}>();
+async function claimReportJob(db:SupabaseClient,kind:"receipt"|"decision",signal:AbortSignal){
+ const turn=openingTurns.get(db)??{receipt:0,decision:0};openingTurns.set(db,turn);
+ const preferOpening=(turn[kind]++%2)===1;
+ const openingName=kind==="receipt"?"claim_whatsapp_opening_receipt":"claim_whatsapp_opening_decision";
+ if(preferOpening){const data=await claimOpening(db,openingName,signal);if(data)return{data,error:null,opening:true};}
+ const legacy=await db.rpc(kind==="receipt"?"claim_whatsapp_attendance":"claim_whatsapp_attendance_decision",kind==="receipt"?{p_receipt:true}:undefined).abortSignal(signal);
+ if(legacy.error||legacy.data)return{...legacy,opening:false};
+ if(!preferOpening){const data=await claimOpening(db,openingName,signal);if(data)return{data,error:null,opening:true};}
+ return{...legacy,opening:false};
+}
 export const receiptText = "דיווח הנוכחות שלך אושר, וכל שעות העבודה נשמרו באירוע בהצלחה. ניתן לראות את הפרטים באפליקציית Tayo Bar.";
 export async function processAttendanceInbox(db: SupabaseClient, signal: AbortSignal, deps: { extract?: typeof extractAttendance; preview?: typeof previewAttendance; inventory?:typeof processInventoryReport } = {}) {
   const claimed = await db.rpc("claim_whatsapp_attendance", { p_receipt: false }).abortSignal(signal);
@@ -42,19 +65,20 @@ export async function processAttendanceInbox(db: SupabaseClient, signal: AbortSi
     }
     if(domain==="inventory"){await (deps.inventory??processInventoryReport)(db,job,signal,undefined,next=>{stage=next;});return 1;}
     const selectedEventId=job.preview?.eventSelection?.state==="selected"?job.preview.eventSelection.eventId:undefined;
-    const extracted = selectedEventId?attendanceExtractionSchema.parse(job.extracted):await (deps.extract ?? extractAttendance)(job.message_text,signal);
+    const extracted = openingEntries(job.message_text, selectedEventId?attendanceExtractionSchema.parse(job.extracted):await (deps.extract ?? extractAttendance)(job.message_text,signal));
     // This only prepares existing employees for assignment. The signed, actor-bound
     // WhatsApp confirmation is still mandatory before the atomic write.
+    const storedExtraction={...extracted,entries:extracted.entries.map(({name,direction,time,note})=>({name,direction,time,note}))};
     stage="preview";
     const preview = await previewWhatsAppAttendance(db,job.actor_id,profile.data.role,extracted,selectedEventId?{eventId:selectedEventId,rows:[]}:undefined,signal,deps.preview,job.id);
     stage="pending_approval";
     if(!preview.eventId&&preview.events.length>1){
       if(preview.events.length>20)throw new AttendanceInputError("נמצאו יותר מ־20 אירועים. ציינו תאריך מלא, סוג אירוע ושם לקוח כדי לצמצם את האפשרויות.");
-      const prepared=await db.rpc("prepare_whatsapp_event_selection",{p_inbox:job.id,p_lease:job.lease_token,p_extracted:extracted,p_preview:preview,p_parts:eventSelectionParts(preview),p_ids:preview.events.map(e=>e.id)}).abortSignal(signal);
+      const prepared=await db.rpc("prepare_whatsapp_event_selection",{p_inbox:job.id,p_lease:job.lease_token,p_extracted:storedExtraction,p_preview:preview,p_parts:eventSelectionParts(preview),p_ids:preview.events.map(e=>e.id)}).abortSignal(signal);
       if(prepared.error){if(prepared.error.message==="EVENT_SELECTION_REQUIRES_NEW_REPORT")throw new AttendanceInputError("?????? ??? ??? ???? ????? ????. ???? ????? ??? ??? ????? ????? ??? ????? ????? ????.");throw new AttendanceDatabaseError("prepare_whatsapp_event_selection",prepared.error.code);}
       return 1;
     }
-    const result = await db.rpc("complete_whatsapp_attendance_analysis", { p_inbox:job.id,p_lease:job.lease_token,p_extracted:extracted,p_preview:preview,p_parts:attendanceSummary(preview) }).abortSignal(signal);
+    const result = await db.rpc("complete_whatsapp_attendance_analysis", { p_inbox:job.id,p_lease:job.lease_token,p_extracted:storedExtraction,p_preview:preview,p_parts:attendanceSummary(preview) }).abortSignal(signal);
     if(result.error){
       const failure=new AttendanceDatabaseError("complete_whatsapp_attendance_analysis",result.error.code);
       if(result.error.code==="22023"&&result.error.message==="WHATSAPP_WORKER_VERSION_MISMATCH")failure.message="WHATSAPP_WORKER_VERSION_MISMATCH";
@@ -83,10 +107,12 @@ export async function processAttendanceInbox(db: SupabaseClient, signal: AbortSi
   }
 }
 export async function processAttendanceReceipt(db: SupabaseClient, send: (phone: string, text: string, useTemplate: boolean, buttons?: AttendanceReplyButton[], kind?:string) => Promise<string>, signal: AbortSignal, hasTemplate: boolean, hasUpdateTemplate = false) {
-  const claimed = await db.rpc("claim_whatsapp_attendance", { p_receipt: true }).abortSignal(signal);
+  const claimed = await claimReportJob(db,"receipt",signal);
   if (claimed.error) throw new Error("RECEIPT_CLAIM_FAILED");
   const job = claimed.data as ReceiptJob | null; if (!job) return 0;
+  const payroll=claimed.opening||job.status==="opening_processing"||job.message_payload?.requires_payroll_access===true;
   try {
+    if(payroll&&job.message_payload?.requires_payroll_access!==true)throw new AttendanceDeliveryError("PAYROLL_METADATA_MISSING",false);
     if(job.kind==="summary"&&![WHATSAPP_ATTENDANCE_POLICY,INVENTORY_POLICY].includes(job.message_payload?.policy||""))throw new AttendanceDeliveryError("SUMMARY_POLICY_OUTDATED",false);
     if(job.kind==="summary"&&!job.message_payload?.buttons?.length)throw new AttendanceDeliveryError("INTERACTIVE_REQUIRED",false);
     if(job.kind){
@@ -119,15 +145,24 @@ export async function processAttendanceReceipt(db: SupabaseClient, send: (phone:
     const parts=job.message_payload?.parts??splitAttendanceMessage(job.body||receiptText);
     const index=job.part_index??0;
     const final=outsideWindow||index>=parts.length-1;
+    if(payroll){
+      // This is deliberately the last awaited I/O before invoking Meta. No
+      // mutable preview participates in deciding whether this message has pay.
+      const access=await db.rpc("authorize_whatsapp_opening_receipt",{p_id:job.id,p_lease:job.lease_token}).abortSignal(signal);
+      if(access.error)throw new AttendanceDeliveryError("PAYROLL_AUTH_UNAVAILABLE",true);
+      if(access.data!==true||outsideWindow)throw new AttendanceDeliveryError("PAYROLL_ACCESS_REVOKED",false);
+    }
+    signal.throwIfAborted();
     const providerId = await send(job.phone,parts[index]||receiptText,outsideWindow,final&&!outsideWindow?job.message_payload?.buttons:undefined,job.kind);
-    const updated = await db.rpc("ack_whatsapp_attendance_receipt",{p_receipt:job.id,p_lease:job.lease_token,p_provider:providerId,p_final:final,p_next_index:final?parts.length:index+1}).abortSignal(signal);
+    const updated = await db.rpc(payroll?"ack_whatsapp_opening_receipt":"ack_whatsapp_attendance_receipt",{p_receipt:job.id,p_lease:job.lease_token,p_provider:providerId,p_final:final,p_next_index:final?parts.length:index+1}).abortSignal(signal);
     if (updated.error) throw new Error("RECEIPT_SAVE_FAILED");
     if(updated.data!==true)throw new AttendanceDeliveryError("DELIVERY_ACK_NOT_COMMITTED",true);
     console.info("WhatsApp attendance delivery",{stage:"acknowledged",reportId:job.inbox_id,receiptId:job.id,messageId:providerId,final,committed:updated.data===true});
   } catch(error) {
     const delivery=error instanceof AttendanceDeliveryError?error:null;
     const code=delivery?.code??"RECEIPT_SEND_FAILED";
-    const result = await db.from("whatsapp_attendance_receipts").update({ status: job.attempts>=5 || delivery?.retryable===false ? "failed" : "pending", error_code: code, available_at: new Date(Date.now()+60*2**job.attempts*1000).toISOString(), lease_until: null }).eq("id",job.id).eq("lease_token",job.lease_token);
+    const terminal=job.attempts>=5 || delivery?.retryable===false;
+    const result = await db.from("whatsapp_attendance_receipts").update({ status: payroll?(terminal?"opening_failed":"opening_pending"):(terminal?"failed":"pending"), error_code: code, available_at: new Date(Date.now()+60*2**job.attempts*1000).toISOString(), lease_until: null }).eq("id",job.id).eq("lease_token",job.lease_token);
     if (result.error) throw new Error("RECEIPT_RETRY_FAILED");
     console.error("WhatsApp attendance delivery failed",{code,reportId:job.inbox_id,receiptId:job.id,attempt:job.attempts,...(delivery?.httpStatus?{httpStatus:delivery.httpStatus}:{}),...(delivery?.metaCode?{metaCode:delivery.metaCode}:{})});
   }
@@ -135,10 +170,10 @@ export async function processAttendanceReceipt(db: SupabaseClient, send: (phone:
 }
 
 export async function processAttendanceDecision(db:SupabaseClient,signal:AbortSignal){
- const claimed=await db.rpc("claim_whatsapp_attendance_decision").abortSignal(signal);
+ const claimed=await claimReportJob(db,"decision",signal);
  if(claimed.error)throw new Error("DECISION_CLAIM_FAILED");
  const job=claimed.data as {id:string;lease_token:string}|null;if(!job)return 0;
- const result=await db.rpc("execute_whatsapp_attendance_decision",{p_id:job.id,p_lease:job.lease_token}).abortSignal(signal);
+ const result=await db.rpc(claimed.opening?"execute_whatsapp_opening_decision":"execute_whatsapp_attendance_decision",{p_id:job.id,p_lease:job.lease_token}).abortSignal(signal);
  if(result.error){console.error("WhatsApp attendance decision outcome unverified",{code:"DECISION_RECHECK_REQUIRED"});throw new Error("DECISION_RECHECK_REQUIRED");}
  console.info("WhatsApp attendance decision",{decisionId:job.id,status:(result.data as {status?:string})?.status});
  return 1;

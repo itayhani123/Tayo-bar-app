@@ -9,20 +9,20 @@ export const attendanceExtractionSchema = z.object({
   month: z.number().int().min(1).max(12).nullable(), year: z.number().int().min(1900).max(2200).nullable(),
   weekday: z.number().int().min(0).max(6).nullable(),
   eventType: z.string().nullable().optional(), clientName: z.string().nullable().optional(),
-  entries: z.array(z.object({ name: z.string().min(1).max(120), direction: z.enum(["in", "out"]), time: z.string().nullable(), note: z.string().nullable() }).strict()).max(200),
+  entries: z.array(z.object({ name: z.string().min(1).max(120), direction: z.enum(["in", "out"]), time: z.string().nullable(), note: z.string().nullable(), opening: z.boolean().optional() }).strict()).max(200),
 }).strict();
 export type AttendanceExtraction = z.infer<typeof attendanceExtractionSchema>;
 export type AttendanceEmployee = { id: string; full_name: string };
 export type AttendanceEvent = { id: string; event_date: string; venue_id: string | null; client_name: string; event_type?: string };
 export type AttendanceAssignment = { id: string; event_id: string; employee_id: string; work_start: string | null; work_end: string | null; updated_at: string; notes: string | null };
-export type AttendanceRow = { key: string; name: string; employeeId: string | null; candidates: AttendanceEmployee[]; start: string; end: string; note: string; issues: string[]; minutes: number | null; operation: "create" | "update"; previousStart: string | null; previousEnd: string | null; needs_auto_assignment?: boolean };
-export type AttendancePreview = { eventMatchPolicy?:string; extracted: AttendanceExtraction; events: (AttendanceEvent & { venueName: string })[]; eventId: string | null; employees: AttendanceEmployee[]; rows: AttendanceRow[]; issues: string[]; proposalId?: string; expiresAt?: string; confirmationPolicy?: string };
+export type AttendanceRow = { key: string; name: string; employeeId: string | null; candidates: AttendanceEmployee[]; start: string; end: string; note: string; issues: string[]; minutes: number | null; operation: "create" | "update"; previousStart: string | null; previousEnd: string | null; opening?: boolean; openingRate?: number; needs_auto_assignment?: boolean };
+export type AttendancePreview = { openingProtocol?:string; eventMatchPolicy?:string; extracted: AttendanceExtraction; events: (AttendanceEvent & { venueName: string })[]; eventId: string | null; employees: AttendanceEmployee[]; rows: AttendanceRow[]; issues: string[]; proposalId?: string; expiresAt?: string; confirmationPolicy?: string };
 export const attendanceCorrectionSchema = z.object({ eventId: z.uuid().nullable(), rows: z.array(z.object({ key: z.string(), employeeId: z.uuid().nullable(), start: z.string().max(5), end: z.string().max(5), note: z.string().max(500) }).strict()).max(200) }).strict();
 export type AttendanceCorrection = z.infer<typeof attendanceCorrectionSchema>;
 export const normalizeAttendanceName = (v: string) => v.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[״׳"'.,()\-*]/g, "").replace(/\s+/g, " ").trim();
 export function cleanAttendanceName(name: string) {
   const notes: string[] = [];
-  const cleaned = name.replace(/פתיחה|סגירה|אחמ[״"׳']?ש/g, word => { notes.push(word); return " "; });
+  const cleaned = name.replace(/(?:[-–—־]\s*)?(?<![\p{L}\p{N}])פתיחה(?![\p{L}\p{N}])(?:\s*[-–—־])?|סגירה|אחמ[״"׳']?ש/gu, word => { notes.push(word.includes("פתיחה") ? "פתיחה" : word); return " "; });
   return { name: normalizeAttendanceName(cleaned), note: notes.join(", ") };
 }
 export function attendanceClock(value: string | null): string {
@@ -80,6 +80,7 @@ export function buildAttendanceRows(extracted: AttendanceExtraction, employees: 
     if (directions.has(`${key}:${field}`)) row.issues.push(`כפילות בשעת ${field === "start" ? "כניסה" : "יציאה"}`);
     directions.add(`${key}:${field}`);
     try { row[field] = attendanceClock(entry.time); } catch { row[field] = entry.time ?? ""; }
+    if (entry.opening === true) row.opening = true;
     row.note = [...new Set([row.note, clean.note, entry.note ?? ""].filter(Boolean))].join("; ");
     grouped.set(key, row);
   }
@@ -99,6 +100,7 @@ export function buildAttendanceRows(extracted: AttendanceExtraction, employees: 
       }
       previous.key = [...new Set([...previous.key.split("|"), ...row.key.split("|")])].sort().join("|");
       previous.note = [...new Set([previous.note, row.note].filter(Boolean))].join("; ");
+      if (row.opening) previous.opening = true;
       previous.issues.push(...row.issues);
     }
   }

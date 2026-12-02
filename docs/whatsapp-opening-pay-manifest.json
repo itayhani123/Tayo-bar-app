@@ -1,0 +1,183 @@
+{
+  "base": "790f528153379f37cb3d3351208bfd81597eac67",
+  "branch": "feature/whatsapp-opening-premium",
+  "state": "LOCAL GO; Production installation requires verified backup, manual final preflight and separate approval",
+  "manifestSelfHashExcluded": true,
+  "fileCountIncludingManifest": 28,
+  "files": [
+    {
+      "path": "docs/sql/035-opening-disable.sql",
+      "sha256": "cddb1f808954197c518aeb90b94e81f50358128790059f4409000305d41e168a"
+    },
+    {
+      "path": "docs/sql/035-opening-enable.sql",
+      "sha256": "4ff0a3488f30f6f750fcf04f8a6f421b8a6818bfa6ebd53d463361eb29083044"
+    },
+    {
+      "path": "docs/sql/035-opening-preflight.sql",
+      "sha256": "72d724428e43d10e6f4e3943f57de5294fb7518dd4d3f82c195491504f3910df"
+    },
+    {
+      "path": "docs/sql/035-opening-rollback.sql",
+      "sha256": "0da674d60dbecc218de4b9640adbac0d5698a25720eccd41e113a63db2a12306"
+    },
+    {
+      "path": "docs/sql/035-opening-verify.sql",
+      "sha256": "3ebd592c839dc8312971aed383f8389c72f7d74698f2447fd35f43a8ff7eae82"
+    },
+    {
+      "path": "docs/whatsapp-opening-pay-release.md",
+      "sha256": "99808f2fb77d1c2998e9db9883e869aeac27fb095c6c977402568e43e05999e3"
+    },
+    {
+      "path": "scripts/opening-native-protocol-cases.mjs",
+      "sha256": "517a85d1c7a0db2e7d2600bc7a09807fea39441b52175a59216e9917aebbc8b1"
+    },
+    {
+      "path": "scripts/opening-protocol.sql",
+      "sha256": "762b5e54a54c0333c79ef28d34fec88062012295abad0cd4a9c7f532a4dc9387"
+    },
+    {
+      "path": "scripts/prepare-opening-sql.mjs",
+      "sha256": "85f6dd3b311106420442f5262eafe6b7ecfc11438509f387d8a8b8ec5bd7d205"
+    },
+    {
+      "path": "scripts/test-opening-native.mjs",
+      "sha256": "6b3ac9b79d5e36df89d85a0a0b9754b318df8412402a72ee318394b0d422e3ec"
+    },
+    {
+      "path": "src/features/ai-assistant/attendance-input.ts",
+      "sha256": "58fd7f36f26937026a1f74817e438a01fd97dc2a97c3fe6c3517b6183ec91f17"
+    },
+    {
+      "path": "src/features/ai-assistant/attendance-service.ts",
+      "sha256": "ffe8ac3570747c1d2d64f0bfa8e9a4cb9ae223c799808d4266522b4d74bcd541"
+    },
+    {
+      "path": "src/features/ai-assistant/attendance.ts",
+      "sha256": "84a87f8187240d77d0bc9a592cf738ccab46503a38cbce3c9338eef7f06f2214"
+    },
+    {
+      "path": "src/features/ai-assistant/opening-pay-db.test.ts",
+      "sha256": "739cdb56bd8d31e6a61958d37b9bc7c5576f9fcdf9f9634356d4356e070b8765"
+    },
+    {
+      "path": "src/features/ai-assistant/opening-remediation.test.ts",
+      "sha256": "68f6356b01d0ceeb3dee430f835d03605ceee4fce6399b5140d2a89fa63edb3a"
+    },
+    {
+      "path": "src/features/ai-assistant/opening-shift.test.ts",
+      "sha256": "1c7c1c4073c89bb5000b0ba1657ef18a5244a3299d246a055ec61ff6c428af08"
+    },
+    {
+      "path": "src/features/ai-assistant/opening-shift.ts",
+      "sha256": "4ae11fcf792cd52f29fb62eddf89f616556d7fea764bd7ab9ffd21aa2d7312e5"
+    },
+    {
+      "path": "src/features/ai-assistant/whatsapp-inbox-http.ts",
+      "sha256": "1e47ab6bd083e677fd392857019557d6ae8e826260a739b7ce00f919006a8e25"
+    },
+    {
+      "path": "src/lib/whatsapp/attendance-failures.ts",
+      "sha256": "4afcbacc7aabba7eff5ccbb36b304c4afe37fcd1ec6d597e91fa4a01994d611b"
+    },
+    {
+      "path": "src/lib/whatsapp/attendance-messages.ts",
+      "sha256": "b5209aedfc843f96d1648f60247c1ac3f26be54d3782f4ec3e9bf774d14c6254"
+    },
+    {
+      "path": "src/lib/whatsapp/attendance-worker.test.ts",
+      "sha256": "b071b0d74838e90f61251f77d530fdf067cf24f23988158c44911d7cbc9df6f0"
+    },
+    {
+      "path": "src/lib/whatsapp/attendance-worker.ts",
+      "sha256": "72af0c1529710f9d51fbfece06855cdc5b7b9215d9521d5118c4899e344b5ec8"
+    },
+    {
+      "path": "src/lib/whatsapp/fixtures/opening-decision-production-upgrade.sql",
+      "sha256": "724f47ce9fa0f82d70421f2456cc50f3ca60820d925220635c6bf73f1a3a6a39"
+    },
+    {
+      "path": "src/lib/whatsapp/fixtures/opening-register-production.sql",
+      "sha256": "2ef064061b789eff382780a5310f374930a72132ffcf9626a3a8b41cdd93a2d3"
+    },
+    {
+      "path": "src/lib/whatsapp/opening-delivery.test.ts",
+      "sha256": "ab0de3194de2dc3f21d7e1edb814e97655da8cb73723ebaff1b8ce98bf07af97"
+    },
+    {
+      "path": "src/lib/whatsapp/opening-protocol.test.ts",
+      "sha256": "5cd3b670326e5e215a9a00281487513d824aef85003f4ce96cd5465f5c367fe7"
+    },
+    {
+      "path": "supabase/migrations/035_whatsapp_opening_shift_pay.sql",
+      "sha256": "c11dd29bf48a5b26cd387013e66c56260a8ae66266df6d1db2c908dc6dbd74b2"
+    }
+  ],
+  "tests": {
+    "suite": {
+      "total": 394,
+      "pass": 392,
+      "baselineFailures": [
+        "hello_world has no body parameters",
+        "owner custom work-time parameters may include salary"
+      ],
+      "scope": "Historical complete run before the final guard-only follow-up"
+    },
+    "nativeOriginalAndAuth": 11,
+    "nativeProtocol": 6,
+    "preflightReadOnlyRows": 223,
+    "verifyRows": 212,
+    "typecheck": "PASS",
+    "changedFileLint": "PASS",
+    "build": "PASS",
+    "repositoryLint": "4 known baseline errors; see final log",
+    "finalReadiness": {
+      "focusedPass": 40,
+      "focusedFail": 0,
+      "nativeProtocolPass": 6,
+      "nativeProductionSource": "034 + reviewed merged 028 executor 5d9bf12e466a315d6d9be24cfa9cde0f + 022 decision claim",
+      "unknownLegacyBodiesRejected": 4,
+      "catalogFailuresRejected": [
+        "column",
+        "privilege",
+        "CHECK",
+        "unique key"
+      ],
+      "installationRepeat": "PASS",
+      "productionRegister": "PASS: exact supplied CRLF body, preserved ordinary reuse, source-specific rollback, repeated install, unknown-source rejection",
+      "nativeProductionRegister": "2506ca86b4e327937182a74099363aeb"
+    }
+  },
+  "closedFindings": [
+    "P1 immutable receipt and last-moment authorization",
+    "P1 database old-worker fencing and default-off activation",
+    "P2 inactive approval rollback",
+    "P2 Hebrew whole-word negation",
+    "P2 unchanged closing/manager cleanup"
+  ],
+  "backup": "D:/Tayo-bar/tayo-bar-app/test-results/opening-coordinated-backup-20261202/verified.json",
+  "functionMD5": {
+    "register": {
+      "before": "1c0711fc87404751e3f6c4c9e1db8d1a",
+      "after": "af79664ef92713c966756a46847dab63",
+      "production": {
+        "before": "2506ca86b4e327937182a74099363aeb",
+        "after": "789275960c1f857292d6e4e2c0543958",
+        "rollback": "2506ca86b4e327937182a74099363aeb",
+        "rawCRLF": "bdd646e5b9c817f6bbb7737b8243d4fd"
+      }
+    },
+    "confirm": {
+      "before": "79060efacca695d7f86f90ba751ac628",
+      "after": "809732adf8ca6aefcf7d7734e1af8cd1"
+    }
+  },
+  "productionActions": [],
+  "limitations": [
+    "Meta authorization-to-request race remains; issued sends cannot be recalled",
+    "Source backup is not database backup",
+    "Full suite and whole-repository lint retain explicitly listed baseline failures",
+    "Exact Production compatibility remains subject to manual preflight; no remote access used"
+  ]
+}
