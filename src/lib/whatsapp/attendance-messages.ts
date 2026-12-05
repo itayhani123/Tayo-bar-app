@@ -25,6 +25,7 @@ export function attendanceSummary(preview: AttendancePreview): string[] {
     lines.push(`🕒 ${row.start || "כניסה חסרה"}–${row.end || "יציאה חסרה"}${row.start && row.end && row.end<row.start ? " למחרת" : ""}`);
     if(row.minutes!==null)lines.push(`⏱️ ${durationText(row.minutes)}`);
     if (row.openingRate !== undefined) lines.push(`משמרת פתיחה — תוספת 5.00 ₪ לשעה — שכר שעתי סופי ${row.openingRate.toFixed(2)} ₪`);
+    else if (row.opening) lines.push("משמרת פתיחה");
     if (row.note) lines.push(`הערה: ${row.note}`);
     lines.push(...row.issues.map(issue=>`⚠️ ${issue}`));
     if (row.operation === "create") lines.push("ℹ️ העובד יתווסף לשיבוץ האירוע בעת האישור.");

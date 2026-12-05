@@ -40,7 +40,7 @@ export async function loadEventTypes<T extends {id:string;event_type?:string}>(d
  const types=new Map(result.data.map(e=>[e.id,e.event_type]));
  return events.map(e=>({...e,event_type:types.get(e.id)||e.event_type}));
 }
-export async function previewAttendance(db: SupabaseClient, actor: string, role: string, extracted: AttendanceExtraction, correction: AttendanceCorrection | undefined, allowNew: boolean, signal: AbortSignal, strictMatches=false): Promise<AttendancePreview> {
+export async function previewAttendance(db: SupabaseClient, actor: string, role: string, extracted: AttendanceExtraction, correction: AttendanceCorrection | undefined, allowNew: boolean, signal: AbortSignal, strictMatches=false, whatsappReportId?: string): Promise<AttendancePreview> {
   const catalog = await rpc<{ events: AttendanceEvent[]; venues: { id: string; name: string }[]; employees: AttendanceEmployee[] }>(db, "ai_attendance_catalog", { p_day: extracted.day, p_month: extracted.month, p_year: extracted.year }, signal);
   if (catalog.employees.length > 2000 || catalog.events.length > 500) throw new Error("יותר מדי התאמות. יש לצמצם את התאריך או לפנות לבעלים");
   const hints=eventHints(extracted);
@@ -69,23 +69,27 @@ export async function previewAttendance(db: SupabaseClient, actor: string, role:
       if (snapshot?.assignments.some(a => a.employee_id === row.employeeId && a.event_id !== eventId && a.work_start && (!a.work_end || +new Date(a.work_end) > +new Date(times.work_start)) && +new Date(a.work_start) < +new Date(times.work_end))) row.issues.push("התנגשות עם נוכחות באירוע אחר");
     }
   }
+  const managerOpening = role === "manager" && Boolean(whatsappReportId);
+  const openingRates = new Map<string, number>();
+  const openingReviewRequired = "לא ניתן לאשר את דיווח הפתיחה. פנו לבעלים לבדיקה.";
   if (strictMatches) for (const row of rows.filter(row => row.opening)) {
-    if (role !== "owner") { row.issues.push("דיווח פתיחה דורש דיווח ואישור של בעל הרשאת צפייה בשכר."); continue; }
+    if (role !== "owner" && !managerOpening) { row.issues.push("דיווח פתיחה דורש דיווח ואישור של בעל הרשאת צפייה בשכר."); continue; }
     try { if (!await rpc<boolean>(db,"opening_enabled",{},signal)) { row.issues.push("דיווחי פתיחה טרם הופעלו או הושהו. לא ניתן לאשר שעות בדיווח הזה."); continue; } }
     catch { row.issues.push("תמיכת פתיחה אינה מותקנת או אינה זמינה. לא ניתן לאשר את הדיווח."); continue; }
     const employee = snapshot?.employees.find(employee => employee.id === row.employeeId);
     const assignment = assignments.find(assignment => assignment.employee_id === row.employeeId) as (AttendanceAssignment & {pay_type?:string;hourly_rate?:number|string|null}) | undefined;
-    if (!employee || employee.default_hourly_rate == null || !Number.isFinite(Number(employee.default_hourly_rate)) || Number(employee.default_hourly_rate)<0) {row.issues.push("לא ניתן לאמת את שכר העובד; נדרשת הבהרה באפליקציה.");continue;}
+    if (!employee || employee.default_hourly_rate == null || !Number.isFinite(Number(employee.default_hourly_rate)) || Number(employee.default_hourly_rate)<0) {row.issues.push(managerOpening ? openingReviewRequired : "לא ניתן לאמת את שכר העובד; נדרשת הבהרה באפליקציה.");continue;}
     const base = Number(employee.default_hourly_rate);
     const rate = Math.round((base + 5) * 100) / 100;
     let approvedOpening = false;
     try { approvedOpening = await rpc<boolean>(db,"attendance_opening_applied",{p_event:eventId,p_employee:row.employeeId},signal); }
-    catch { row.issues.push("לא ניתן לאמת תמיכה בתוספת פתיחה. לא ניתן לאשר את הדיווח; פנו לבעלים."); continue; }
+    catch { row.issues.push(managerOpening ? openingReviewRequired : "לא ניתן לאמת תמיכה בתוספת פתיחה. לא ניתן לאשר את הדיווח; פנו לבעלים."); continue; }
     const previousOpening = assignment?.pay_type === "hourly" && Number(assignment.hourly_rate) === rate && approvedOpening;
     if (assignment && (assignment.pay_type !== "hourly" || (Number(assignment.hourly_rate) !== base && !previousOpening))) {
-      row.issues.push("קיים שכר גלובלי או תעריף מיוחד למשמרת. יש לברר באפליקציה לפני דיווח פתיחה נוסף."); continue;
+      row.issues.push(managerOpening ? openingReviewRequired : "קיים שכר גלובלי או תעריף מיוחד למשמרת. יש לברר באפליקציה לפני דיווח פתיחה נוסף."); continue;
     }
-    row.openingRate = rate;
+    openingRates.set(row.key, rate);
+    if (role === "owner") row.openingRate = rate;
   }
   const preview: AttendancePreview = { ...(strictMatches&&rows.some(r=>r.opening)?{openingProtocol:"opening_v1"}:{}), ...(strictMatches?{eventMatchPolicy:"exact_event_match_v1"}:{}),extracted, events, eventId, employees: catalog.employees, rows, issues };
   if (issues.length || rows.some(r => r.issues.length) || !eventId) return preview;
@@ -95,8 +99,8 @@ export async function previewAttendance(db: SupabaseClient, actor: string, role:
   // Revalidate against the exact snapshot which will be checked under database locks.
   const relevant = snapshot?.assignments.filter(a => employeeIds.includes(a.employee_id)) ?? [];
   if (JSON.stringify(expected.assignments) !== JSON.stringify(relevant) || JSON.stringify(expected.event) !== JSON.stringify(snapshot?.event)) throw new Error("הנתונים השתנו במהלך הבדיקה. יש להכין תצוגה מחדש");
-  if (strictMatches && rows.some(row=>row.opening) && JSON.stringify(expected.employees)!==JSON.stringify(snapshot?.employees.filter(employee=>employeeIds.includes(employee.id)))) throw new Error("שכר העובד השתנה; יש להכין סיכום חדש");
-  const payload = rows.map(row => ({ employee_id: row.employeeId, ...attendanceTimes(event!.event_date, row.start, row.end), note: row.note, ...(strictMatches && row.opening ? {opening:true,opening_rate:row.openingRate} : {}) }));
+  if (strictMatches && rows.some(row=>row.opening) && JSON.stringify(expected.employees)!==JSON.stringify(snapshot?.employees.filter(employee=>employeeIds.includes(employee.id)))) throw new Error(managerOpening ? "הנתונים השתנו במהלך הבדיקה. יש להכין תצוגה מחדש" : "שכר העובד השתנה; יש להכין סיכום חדש");
+  const payload = rows.map(row => ({ employee_id: row.employeeId, ...attendanceTimes(event!.event_date, row.start, row.end), note: row.note, ...(strictMatches && row.opening ? {opening:true,opening_rate:openingRates.get(row.key)} : {}) }));
   const fingerprint = createHash("sha256").update(JSON.stringify({ eventId, payload })).digest("hex");
   const stored = await rpc<{ id: string; expires_at: string }>(db, "register_ai_attendance", { p_actor: actor, p_role: role, p_event: eventId, p_payload: payload, p_expected: expected, p_fingerprint: fingerprint, p_allow_new: allowNew }, signal);
   preview.proposalId = stored.id; preview.expiresAt = stored.expires_at;
@@ -120,7 +124,7 @@ export async function previewWhatsAppAttendance(
   correction: AttendanceCorrection | undefined, signal: AbortSignal,
   prepare: typeof previewAttendance = previewAttendance, reportId?:string,
 ): Promise<AttendancePreview> {
-  const preview = await prepare(db, actor, role, extracted, correction, true, signal, true);
+  const preview = await prepare(db, actor, role, extracted, correction, true, signal, true, reportId);
   const event = preview.events.find(event => event.id === preview.eventId);
   const rows=preview.rows.map(row=>{
     const issues=[...row.issues];

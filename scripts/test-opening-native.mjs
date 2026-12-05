@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {processAttendanceReceipt} from '../src/lib/whatsapp/attendance-worker.ts';
 const base=resolve('test-results/postgres-native'),psql=resolve(base,'pgsql/bin/psql.exe');
 if(!existsSync(psql))throw Error('Portable PostgreSQL unavailable; no PGlite substitution');
+const managerRelease=process.env.OPENING_NATIVE_036==='1';
 const protocolOnly=process.env.OPENING_NATIVE_PROTOCOL_ONLY==='1';
 const database='opening_native_'+Date.now();const results=[];
 const outdir=resolve('test-results/native-opening');mkdirSync(outdir,{recursive:true});
@@ -54,7 +55,8 @@ try{
  const server=await scalar('select json_build_object(\'version\',version(),\'address\',inet_server_addr(),\'port\',inet_server_port())');
  assert.equal(server.address,'127.0.0.1');assert.equal(server.port,55435);
  results.push({case:'server',...server});
- if(protocolOnly){await protocolTests.run(ctx,pending);}else{
+ if(managerRelease){await (await import('./opening-native-manager-cases.mjs')).run(ctx);}
+ else if(protocolOnly){await protocolTests.run(ctx,pending);}else{
  let p=await prepare();
  const a=query(`begin;select json_build_object('pid',pg_backend_pid(),'result',${confirm(p)});select pg_sleep(1);commit;`,'dup_A');await wait('dup_A','sleep');
  const b=query(`select json_build_object('pid',pg_backend_pid(),'result',${confirm(p)});`,'dup_B');await wait('dup_B','lock');
@@ -99,7 +101,7 @@ try{
  results.push({case:'auth_banned_user_payroll_send',status:bannedSends===0?'PASS':'FAIL',sendCallbacks:bannedSends,note:'Auth ban is real local test data; Meta transport is fake'});
 }
 }finally{
- writeFileSync(resolve(outdir,protocolOnly?'protocol-results.json':'results.json'),JSON.stringify({database,results},null,2)+'\n');
+ writeFileSync(resolve(outdir,managerRelease?'036-results.json':protocolOnly?'protocol-results.json':'results.json'),JSON.stringify({database,results},null,2)+'\n');
  console.log(JSON.stringify({database,results},null,2));
 }
 if(results.some(r=>r.status==='FAIL'))process.exitCode=1;
